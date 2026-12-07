@@ -436,6 +436,10 @@ body { background: var(--bg); color: var(--text); }
   padding: 20px 24px; max-width: 560px; width: 90%;
   border: 1px solid var(--border);
 }
+.mcp-elicitation { max-height: 85vh; overflow-y: auto; }
+.mcp-elicitation .reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-elicitation pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; }
+.elicitation-field { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
 /* When codex asked. Tucked into the corner so it never competes with the
    command being approved -- it matters when reconstructing what happened, not
    while deciding. */

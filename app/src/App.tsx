@@ -51,6 +51,8 @@ import { shouldAbortJournal } from "./rpcFailurePolicy";
 import { CONFIRMED_CODEX_CLI_VERSIONS, isConfirmedCodexCliVersion, parseCodexCliVersion } from "./codexVersion";
 import { decideJournalReconciliation } from "./journalReconciliation";
 import { isApprovalMethod } from "./approvalMethods";
+import { MCP_ELICITATION_METHOD } from "./mcpElicitation";
+import { McpElicitationDialog } from "./McpElicitationDialog";
 import { formatLinkAddress, splitLineSuffix } from "./linkTarget";
 import { forcedEffortForModel } from "./modelEffort";
 import { PROJECT_SANDBOX, gitWritableRootsConfig } from "./sandboxConfig";
@@ -1577,7 +1579,7 @@ export default function App() {
         // Only route known approval-flavored requests into the approval
         // modal; anything else would render as a confusing/blank approval
         // card instead of being visibly unhandled.
-        if (isApprovalMethod(req.method)) {
+        if (isApprovalMethod(req.method) || req.method === MCP_ELICITATION_METHOD) {
           // Stamped on arrival rather than on first render: the dialog can sit
           // unseen while the user is away, and the useful figure is when codex
           // actually asked.
@@ -2136,13 +2138,13 @@ export default function App() {
     }
   };
 
-  const answerApproval = async (req: ServerRequest, decision: ApprovalDecision) => {
+  const answerServerRequest = async (req: ServerRequest, result: unknown) => {
     if (approvalRespondingId !== null) return;
     setApprovalRespondingId(req.id);
     try {
       await invoke("respond_server_request", {
         id: req.id,
-        result: { decision },
+        result,
       });
       // The request is consumed only after the response was written. On
       // failure it remains visible so the user can retry the same id.
@@ -2154,6 +2156,9 @@ export default function App() {
       setApprovalRespondingId(null);
     }
   };
+
+  const answerApproval = (req: ServerRequest, decision: ApprovalDecision) =>
+    answerServerRequest(req, { decision });
 
   const openModelPicker = async () => {
     try {
@@ -3249,7 +3254,11 @@ export default function App() {
         )}
       </div>
 
-      {approval && (
+      {approval?.method === MCP_ELICITATION_METHOD ? (
+        <McpElicitationDialog key={String(approval.id)} request={approval}
+          busy={approvalRespondingId !== null} queued={approvals.length - 1}
+          onAnswer={(result) => answerServerRequest(approval, result)} />
+      ) : approval && (
         <div className="modal-backdrop">
           <div className="modal">
             <h3>Codexが承認を求めています</h3>
