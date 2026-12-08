@@ -492,3 +492,13 @@ body { background: var(--bg); color: var(--text); }
 
 /* "load more" button under the thread list (cursor pagination) */
 .threads .load-more { width: 100%; margin: 6px 0 0; padding: 4px; font-size: 11px; }
+
+/* Recommended model/effort combinations, independent of selection state. */
+button.model-footer-badge.recommended-effort,
+select.recommended-effort,
+option.recommended-effort,
+.model-list button.recommended-effort { background: #dcfce7; color: #163c25; }
+.model-list button.recommended-effort:hover { background: #bbf7d0; }
+
+select option { background: #fff; color: #222; }
+select option.recommended-effort { background: #dcfce7; color: #163c25; }

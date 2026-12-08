@@ -54,7 +54,7 @@ import { isApprovalMethod } from "./approvalMethods";
 import { MCP_ELICITATION_METHOD } from "./mcpElicitation";
 import { McpElicitationDialog } from "./McpElicitationDialog";
 import { formatLinkAddress, splitLineSuffix } from "./linkTarget";
-import { restoredModel, restoredModelLabel, supportsEffort } from "./modelSelection";
+import { restoredModel, restoredModelLabel, supportsEffort, isRecommendedEffort } from "./modelSelection";
 import { PROJECT_SANDBOX, gitWritableRootsConfig } from "./sandboxConfig";
 import { turnModelFields } from "./turnModelFields";
 import {
@@ -102,9 +102,8 @@ const DEFAULT_CODEX_PATH = "";
 const WSL_SETUP_NOTICE = "WSLディストリを取得できませんでした。WSLをセットアップするか、接続方式で「Windows側のcodex CLI」を選んでください。";
 // Sticks on every connect until the user picks something else via the 🧠
 // footer badge (openModelPicker/pickModel) — only applies to the OpenAI
-// provider; Ollama has its own separate model field. Points at the head of
-// CURRENT_MODEL_PRESETS (a fresh install or cleared localStorage used to land
-// on gpt-5.6-luna, a model the UI itself hides under "旧世代").
+// provider; Ollama has its own separate model field. A fresh install uses
+// the current server default rather than the first entry in the preset list.
 const DEFAULT_MODEL_OVERRIDE = "gpt-6.2-sol";
 const DEFAULT_MODEL_OVERRIDE_LABEL = "GPT-6.2-Sol";
 
@@ -117,8 +116,8 @@ const DEFAULT_MODEL_OVERRIDE_LABEL = "GPT-6.2-Sol";
 // fallback -- so this list only ever needs to stay roughly current, not
 // exhaustive.
 const CURRENT_MODEL_PRESETS: { value: string; label: string }[] = [
-  { value: "gpt-6.2-sol", label: "GPT-6.2-Sol" },
   { value: "gpt-6.2-astra", label: "GPT-6.2-Astra" },
+  { value: "gpt-6.2-sol", label: "GPT-6.2-Sol" },
   { value: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
 ];
 // Superseded models -- kept selectable but tucked behind a "表示" toggle so
@@ -2807,11 +2806,12 @@ export default function App() {
                 推論レベル
                 <select
                   value={reasoningEffort ?? ""}
+                  className={isRecommendedEffort(modelOverride, reasoningEffort) ? "recommended-effort" : undefined}
                   onChange={(e) => onReasoningEffortChange(e.target.value)}
                   title="turn/startのeffortとして毎ターン送信されます。モデルを変更してもこの設定は保持します。接続後もフッターから変更できます。"
                 >
                   {REASONING_EFFORTS.map((r) => (
-                    <option key={r.value} value={r.value} disabled={supportedEfforts !== undefined && !supportedEfforts.includes(r.value)}>
+                    <option key={r.value} value={r.value} className={isRecommendedEffort(modelOverride, r.value) ? "recommended-effort" : undefined} disabled={supportedEfforts !== undefined && !supportedEfforts.includes(r.value)}>
                       {r.label}
                     </option>
                   ))}
@@ -3334,6 +3334,8 @@ export default function App() {
               {REASONING_EFFORTS.map((r) => (
                 <li key={r.value}>
                   <button
+                    className={provider !== "ollama" && isRecommendedEffort(modelOverride, r.value) ? "recommended-effort" : undefined}
+                    title={provider !== "ollama" && isRecommendedEffort(modelOverride, r.value) ? "推奨" : undefined}
                     disabled={supportedEfforts !== undefined && !supportedEfforts.includes(r.value)}
                     onClick={() => {
                       onReasoningEffortChange(r.value);
@@ -3580,7 +3582,7 @@ export default function App() {
           {provider !== "ollama" && (
             <>
               <button
-                className="model-footer-badge"
+                className={`model-footer-badge${isRecommendedEffort(modelOverride, reasoningEffort) ? " recommended-effort" : ""}`}
                 onClick={openEffortPicker}
                 title="推論レベルを変更（次のメッセージから反映）"
               >

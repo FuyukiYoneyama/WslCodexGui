@@ -13,3 +13,11 @@ export function restoredModelLabel(storedModel: string | null, storedLabel: stri
 export function supportsEffort(effort: string | null, supported: readonly string[] | undefined): boolean {
   return effort === null || supported === undefined || supported.includes(effort);
 }
+
+// User-selected recommendations; these only affect highlighting.
+export function isRecommendedEffort(model: string | null, effort: string | null): boolean {
+  if (model === "gpt-6.1-terra") return effort === "low";
+  if (model === "gpt-6.2-sol") return effort === "low" || effort === "medium" || effort === "high";
+  if (model === "gpt-6.2-astra") return effort === "high" || effort === "xhigh";
+  return false;
+}
