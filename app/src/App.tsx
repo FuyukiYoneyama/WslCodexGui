@@ -54,7 +54,7 @@ import { isApprovalMethod } from "./approvalMethods";
 import { MCP_ELICITATION_METHOD } from "./mcpElicitation";
 import { McpElicitationDialog } from "./McpElicitationDialog";
 import { formatLinkAddress, splitLineSuffix } from "./linkTarget";
-import { forcedEffortForModel } from "./modelEffort";
+import { restoredModel, restoredModelLabel, supportsEffort } from "./modelSelection";
 import { PROJECT_SANDBOX, gitWritableRootsConfig } from "./sandboxConfig";
 import { turnModelFields } from "./turnModelFields";
 import {
@@ -105,22 +105,21 @@ const WSL_SETUP_NOTICE = "WSLディストリを取得できませんでした。
 // provider; Ollama has its own separate model field. Points at the head of
 // CURRENT_MODEL_PRESETS (a fresh install or cleared localStorage used to land
 // on gpt-5.6-luna, a model the UI itself hides under "旧世代").
-const DEFAULT_MODEL_OVERRIDE = "gpt-6.1-sol";
-const DEFAULT_MODEL_OVERRIDE_LABEL = "GPT-6.1-Sol";
+const DEFAULT_MODEL_OVERRIDE = "gpt-6.2-sol";
+const DEFAULT_MODEL_OVERRIDE_LABEL = "GPT-6.2-Sol";
 
 // Pre-connect model choices (model/list needs a live connection, so this is
-// a small curated set rather than the live catalog -- confirmed current via
-// a real model/list probe on 2026-09-30, refreshed from the 2026-09-08 set
-// to add GPT-6.1-Sol, which the same probe reports as the server's current
-// isDefault:true model). Any other value (typed pre-connect via the fallback
+// a small curated set rather than the live catalog -- confirmed via a real
+// model/list probe on 2026-12-08. GPT-6.2-Sol is the server's isDefault:true
+// model. Any other value (typed pre-connect via the fallback
 // text input, or picked post-connect from the live 🧠 picker) still shows up
 // as an extra "(未確認)" option, same pattern as the WSL distro select's
 // fallback -- so this list only ever needs to stay roughly current, not
 // exhaustive.
 const CURRENT_MODEL_PRESETS: { value: string; label: string }[] = [
-  { value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
-  { value: "gpt-6-astra", label: "GPT-6-Astra" },
-  { value: "gpt-6-luna", label: "GPT-6-Luna" },
+  { value: "gpt-6.2-sol", label: "GPT-6.2-Sol" },
+  { value: "gpt-6.2-astra", label: "GPT-6.2-Astra" },
+  { value: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
 ];
 // Superseded models -- kept selectable but tucked behind a "表示" toggle so
 // the default view only shows the current lineup. Not just the GPT-5.6
@@ -128,6 +127,9 @@ const CURRENT_MODEL_PRESETS: { value: string; label: string }[] = [
 // (2026-09-30), so this list -- and its "旧世代" label in the UI --
 // deliberately isn't tied to one generation.
 const LEGACY_MODEL_PRESETS: { value: string; label: string }[] = [
+  { value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+  { value: "gpt-6-astra", label: "GPT-6-Astra" },
+  { value: "gpt-6-luna", label: "GPT-6-Luna" },
   { value: "gpt-6-sol", label: "GPT-6-Sol" },
   { value: "gpt-5.6-sol", label: "GPT-5.6-Sol" },
   { value: "gpt-5.6-terra", label: "GPT-5.6-Terra" },
@@ -149,17 +151,14 @@ const APPROVAL_POLICIES: { value: ApprovalPolicy; label: string }[] = [
 // TurnStartParams) override "for this turn and subsequent turns" -- unlike
 // approvalPolicy these are NOT fixed for a thread's lifetime, so they can be
 // changed mid-connection and simply take effect on the next message sent.
-// Kept as a fixed list here (not fetched from model/list's per-model
-// supportedReasoningEfforts/serviceTiers) so a value can be picked before
-// connecting too, when there's no live app-server to query yet -- the
-// tradeoff is a model that doesn't support a picked level will surface as an
-// ordinary turn/start error via the existing errorBanner path rather than
-// being filtered out in advance.
-type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
+// Before connecting, offer the known levels. Once the catalog is available,
+// disable levels not supported by the explicitly selected OpenAI model.
+type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 // 強い順（最大→軽）で並べる。「指定なし」はこの強弱スペクトラムの外側にある
 // 選択肢（サーバー側の既定値に従うだけで、必ずしも最弱ではない）なので、
 // 配列には含めずUI側で末尾に別途表示する。
 const REASONING_EFFORTS: { value: ReasoningEffort; label: string }[] = [
+  { value: "ultra", label: "Ultra（最大より高い）" },
   { value: "max", label: "最大" },
   { value: "xhigh", label: "非常に高い" },
   { value: "high", label: "高い" },
@@ -203,7 +202,7 @@ const REASONING_SUMMARY = "detailed";
 type ServiceTier = "default" | "priority";
 const SERVICE_TIERS: { value: ServiceTier; label: string }[] = [
   { value: "default", label: "標準" },
-  { value: "priority", label: "高速（1.5倍速、使用量多め）" },
+  { value: "priority", label: "高速（使用量多め）" },
 ];
 
 // A short two-note chime for new approval requests, synthesized via Web
@@ -449,13 +448,23 @@ export default function App() {
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const [modelPicker, setModelPicker] = useState<Model[] | null>(null);
+  const [modelCatalog, setModelCatalog] = useState<Model[]>([]);
   const [modelOverride, setModelOverride] = useState<string | null>(
-    () => localStorage.getItem("modelOverride") ?? DEFAULT_MODEL_OVERRIDE
+    () => restoredModel(localStorage.getItem("modelOverride"), DEFAULT_MODEL_OVERRIDE)
   );
   const [modelOverrideLabel, setModelOverrideLabel] = useState<string | null>(
-    () => localStorage.getItem("modelOverrideLabel") ?? DEFAULT_MODEL_OVERRIDE_LABEL
+    () => restoredModelLabel(localStorage.getItem("modelOverride"), localStorage.getItem("modelOverrideLabel"), DEFAULT_MODEL_OVERRIDE, DEFAULT_MODEL_OVERRIDE_LABEL)
   );
   const [defaultModelLabel, setDefaultModelLabel] = useState<string | null>(null);
+  // An unset override can use config.toml, not necessarily the catalog's
+  // account default. Do not infer capabilities for an unknown actual model.
+  const selectedModelInfo = modelOverride ? modelCatalog.find((m) => m.model === modelOverride) : undefined;
+  const supportedEfforts = connState === "connected" && provider !== "ollama"
+    ? selectedModelInfo?.supportedReasoningEfforts?.map((r) => r.reasoningEffort) : undefined;
+  const priorityInfo = selectedModelInfo?.serviceTiers?.find((s) => s.id === "priority");
+  const speedLabel = (value: ServiceTier) => value === "priority" && priorityInfo
+    ? `${priorityInfo.name}（${priorityInfo.description}）`
+    : SERVICE_TIERS.find((s) => s.value === value)?.label ?? value;
   // null means "don't override -- use whatever config.toml/account already
   // defaults to" (same semantics turn/start gives a missing effort/serviceTier
   // field). Persisted so a pick sticks across reconnects, same as modelOverride.
@@ -1792,6 +1801,7 @@ export default function App() {
       setUsagePanel(null);
       setUsageModalOpen(false);
       setDefaultModelLabel(null);
+      setModelCatalog([]);
       configSyncedRef.current = false;
       setEffortServerValue(null);
       setServiceTierServerValue(null);
@@ -2165,6 +2175,7 @@ export default function App() {
       const raw = await invoke("rpc_request", { method: "model/list", params: {} });
       const res = parseOrReport(ModelListResponseSchema, raw, "model/list", setErrorBanner);
       if (!res) return;
+      setModelCatalog(res.data as unknown as Model[]);
       setModelPicker((res.data as unknown as Model[]).filter((m) => !m.hidden));
     } catch (e) {
       setErrorBanner(`model/list failed: ${rpcErrorText(e)}`);
@@ -2176,14 +2187,13 @@ export default function App() {
     setModelOverrideLabel(m.displayName);
     localStorage.setItem("modelOverride", m.model);
     localStorage.setItem("modelOverrideLabel", m.displayName);
-    applyForcedEffort(m.model);
     setModelPicker(null);
   };
 
   const clearModelOverride = () => {
     setModelOverride(null);
     setModelOverrideLabel(null);
-    localStorage.removeItem("modelOverride");
+    localStorage.setItem("modelOverride", "");
     localStorage.removeItem("modelOverrideLabel");
   };
 
@@ -2201,19 +2211,9 @@ export default function App() {
       localStorage.setItem("modelOverride", trimmed);
       localStorage.setItem("modelOverrideLabel", trimmed);
     } else {
-      localStorage.removeItem("modelOverride");
+      localStorage.setItem("modelOverride", "");
       localStorage.removeItem("modelOverrideLabel");
     }
-    applyForcedEffort(trimmed);
-  };
-
-  // Applied at selection time only (both the pre-connect field and the
-  // post-connect 🧠 picker route through here), never on load: forcing it on
-  // load would silently overwrite a level the user deliberately set for a
-  // model they are already on.
-  const applyForcedEffort = (modelId: string | null) => {
-    const forced = forcedEffortForModel(modelId);
-    if (forced && forced !== reasoningEffort) onReasoningEffortChange(forced);
   };
 
   // Silent lookup of the account's default model, purely for the footer
@@ -2224,6 +2224,7 @@ export default function App() {
       const raw = await invoke("rpc_request", { method: "model/list", params: {} });
       const parsed = ModelListResponseSchema.safeParse(raw);
       if (parsed.success) {
+        setModelCatalog(parsed.data.data as unknown as Model[]);
         setDefaultModelLabel((parsed.data.data as unknown as Model[]).find((m) => m.isDefault)?.displayName ?? null);
       }
     } catch {
@@ -2511,6 +2512,10 @@ export default function App() {
       }
     }
 
+    if (!activeTurnId && !supportsEffort(reasoningEffort, supportedEfforts)) {
+      setErrorBanner("選択中のモデルはこの推論レベルに対応していません。推論レベルを変更するか「指定なし」を選んでください。");
+      return;
+    }
     const images = pastedImages;
     setInput("");
     setPastedImages([]);
@@ -2762,7 +2767,7 @@ export default function App() {
                       {showLegacyModels ? "旧世代を隠す" : "旧世代を表示"}
                     </button>
                     <select
-                      value={modelOverride ?? DEFAULT_MODEL_OVERRIDE}
+                      value={modelOverride ?? ""}
                       onChange={(e) => {
                         if (e.target.value === "__custom__") {
                           setModelCustomEntry(true);
@@ -2770,9 +2775,10 @@ export default function App() {
                         }
                         onModelOverrideInput(e.target.value);
                       }}
-                      title="turn/startのmodelとして毎ターン送信されます。接続後はフッターの🧠バッジから一覧を見て選べます（推論レベル・速度の対応状況もそちらで確認できます）。GPT-5.6-Lunaを選ぶと推論レベルは自動で「最大」に、Sol/Terraを選ぶと自動で「高い」になります（選択後に変更可）"
+                      title="turn/startのmodelとして毎ターン送信されます。モデルを変えても推論レベルの選択は保持します。接続後もフッターから変更できます。"
                     >
-                      {!MODEL_PRESETS.some((m) => m.value === (modelOverride ?? DEFAULT_MODEL_OVERRIDE)) && (
+                      <option value="">指定なし（サーバー側の既定モデル）</option>
+                      {modelOverride && !MODEL_PRESETS.some((m) => m.value === modelOverride) && (
                         <option value={modelOverride ?? DEFAULT_MODEL_OVERRIDE}>
                           {modelOverrideLabel ?? modelOverride}（未確認）
                         </option>
@@ -2802,10 +2808,10 @@ export default function App() {
                 <select
                   value={reasoningEffort ?? ""}
                   onChange={(e) => onReasoningEffortChange(e.target.value)}
-                  title="turn/startのeffortとして毎ターン送信されます。接続後もフッターのバッジからいつでも変更できます。GPT-5.6-Lunaを選ぶとここは自動で「最大」に、Sol/Terraを選ぶと自動で「高い」になります"
+                  title="turn/startのeffortとして毎ターン送信されます。モデルを変更してもこの設定は保持します。接続後もフッターから変更できます。"
                 >
                   {REASONING_EFFORTS.map((r) => (
-                    <option key={r.value} value={r.value}>
+                    <option key={r.value} value={r.value} disabled={supportedEfforts !== undefined && !supportedEfforts.includes(r.value)}>
                       {r.label}
                     </option>
                   ))}
@@ -2822,7 +2828,7 @@ export default function App() {
                   <option value="">指定なし（サーバー側の設定に従う）</option>
                   {SERVICE_TIERS.map((s) => (
                     <option key={s.value} value={s.value}>
-                      {s.label}
+                      {speedLabel(s.value)}
                     </option>
                   ))}
                 </select>
@@ -3328,6 +3334,7 @@ export default function App() {
               {REASONING_EFFORTS.map((r) => (
                 <li key={r.value}>
                   <button
+                    disabled={supportedEfforts !== undefined && !supportedEfforts.includes(r.value)}
                     onClick={() => {
                       onReasoningEffortChange(r.value);
                       setEffortPickerOpen(false);
@@ -3384,7 +3391,7 @@ export default function App() {
                       setSpeedPickerOpen(false);
                     }}
                   >
-                    <strong>{s.label}</strong>
+                    <strong>{speedLabel(s.value)}</strong>
                     {serviceTier === s.value && <span className="tag">選択中</span>}
                     {serviceTier === null && serviceTierServerValue === s.value && (
                       <span className="tag secondary">現在のサーバー値</span>
@@ -3584,7 +3591,7 @@ export default function App() {
                 onClick={openSpeedPicker}
                 title="速度を変更（次のメッセージから反映）"
               >
-                🚀 {SERVICE_TIERS.find((s) => s.value === serviceTier)?.label ?? "指定なし"}
+                🚀 {serviceTier ? speedLabel(serviceTier) : "指定なし"}
               </button>
             </>
           )}

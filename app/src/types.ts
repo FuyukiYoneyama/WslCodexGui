@@ -143,6 +143,9 @@ export interface Model {
   description: string;
   hidden: boolean;
   isDefault: boolean;
+  supportedReasoningEfforts?: { reasoningEffort: string; description: string }[];
+  defaultReasoningEffort?: string;
+  serviceTiers?: { id: string; name: string; description: string }[];
 }
 
 // --- usage / rate limits (used by the /usage slash command) ---
