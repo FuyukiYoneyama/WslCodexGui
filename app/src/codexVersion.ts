@@ -43,6 +43,7 @@ export const CONFIRMED_CODEX_CLI_VERSIONS = [
   "0.174.0",
   "0.177.3",
   "0.178.0",
+  "0.179.0",
 ];
 
 export function isConfirmedCodexCliVersion(version: string): boolean {
