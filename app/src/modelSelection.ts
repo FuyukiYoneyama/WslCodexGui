@@ -18,6 +18,6 @@ export function supportsEffort(effort: string | null, supported: readonly string
 export function isRecommendedEffort(model: string | null, effort: string | null): boolean {
   if (model === "gpt-6.1-terra") return effort === "low";
   if (model === "gpt-6.2-sol") return effort === "low" || effort === "medium" || effort === "high";
-  if (model === "gpt-6.2-astra") return effort === "high" || effort === "xhigh";
+  if (model === "gpt-6.2-astra" || model === "gpt-6.3-astra") return effort === "high" || effort === "xhigh";
   return false;
 }

@@ -104,18 +104,19 @@ const WSL_SETUP_NOTICE = "WSLディストリを取得できませんでした。
 // footer badge (openModelPicker/pickModel) — only applies to the OpenAI
 // provider; Ollama has its own separate model field. A fresh install uses
 // the current server default rather than the first entry in the preset list.
-const DEFAULT_MODEL_OVERRIDE = "gpt-6.2-sol";
-const DEFAULT_MODEL_OVERRIDE_LABEL = "GPT-6.2-Sol";
+const DEFAULT_MODEL_OVERRIDE = "gpt-6.3-astra";
+const DEFAULT_MODEL_OVERRIDE_LABEL = "GPT-6.3-Astra";
 
 // Pre-connect model choices (model/list needs a live connection, so this is
 // a small curated set rather than the live catalog -- confirmed via a real
-// model/list probe on 2026-12-08. GPT-6.2-Sol is the server's isDefault:true
+// model/list probe on this installation. GPT-6.3-Astra is the server's isDefault:true
 // model. Any other value (typed pre-connect via the fallback
 // text input, or picked post-connect from the live 🧠 picker) still shows up
 // as an extra "(未確認)" option, same pattern as the WSL distro select's
 // fallback -- so this list only ever needs to stay roughly current, not
 // exhaustive.
 const CURRENT_MODEL_PRESETS: { value: string; label: string }[] = [
+  { value: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
   { value: "gpt-6.2-astra", label: "GPT-6.2-Astra" },
   { value: "gpt-6.2-sol", label: "GPT-6.2-Sol" },
   { value: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
@@ -152,11 +153,12 @@ const APPROVAL_POLICIES: { value: ApprovalPolicy; label: string }[] = [
 // changed mid-connection and simply take effect on the next message sent.
 // Before connecting, offer the known levels. Once the catalog is available,
 // disable levels not supported by the explicitly selected OpenAI model.
-type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
+type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
 // 強い順（最大→軽）で並べる。「指定なし」はこの強弱スペクトラムの外側にある
 // 選択肢（サーバー側の既定値に従うだけで、必ずしも最弱ではない）なので、
 // 配列には含めずUI側で末尾に別途表示する。
 const REASONING_EFFORTS: { value: ReasoningEffort; label: string }[] = [
+  { value: "persistent", label: "Persistent（長時間の作業を継続）" },
   { value: "ultra", label: "Ultra（最大より高い）" },
   { value: "max", label: "最大" },
   { value: "xhigh", label: "非常に高い" },
